@@ -1,13 +1,22 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define MAX 100
+
+// Cabin Structure
+struct Cabin {
+    int roomNumber;
+    int isBooked; // 0 for available, 1 for booked
+};
 
 struct Patient {
     int id;
     char name[50];
     int priority;
+    char arrivalTime[15];
+    int assignedCabin; // To track which cabin the patient is in
 };
 
 struct Queue {
@@ -30,23 +39,17 @@ void enqueue(struct Queue *q, struct Patient p) {
 }
 
 struct Patient dequeue(struct Queue *q) {
-    struct Patient p = {-1,"",-1};
-
+    struct Patient p = {-1, "", -1, "", -1};
     if (isEmptyQueue(q)) return p;
-
     p = q->arr[q->front];
-
     if (q->front == q->rear)
         q->front = q->rear = -1;
     else
         q->front++;
-
     return p;
 }
 
-
 // ===== HEAP =====
-
 struct Heap {
     struct Patient arr[MAX];
     int size;
@@ -63,23 +66,20 @@ void swap(struct Patient *a, struct Patient *b) {
 }
 
 void heapifyUp(struct Heap *h, int i) {
-    while (i > 0 && h->arr[(i-1)/2].priority > h->arr[i].priority) {
-        swap(&h->arr[i], &h->arr[(i-1)/2]);
-        i = (i-1)/2;
+    while (i > 0 && h->arr[(i - 1) / 2].priority > h->arr[i].priority) {
+        swap(&h->arr[i], &h->arr[(i - 1) / 2]);
+        i = (i - 1) / 2;
     }
 }
 
 void heapifyDown(struct Heap *h, int i) {
     int smallest = i;
-    int l = 2*i+1;
-    int r = 2*i+2;
-
+    int l = 2 * i + 1;
+    int r = 2 * i + 2;
     if (l < h->size && h->arr[l].priority < h->arr[smallest].priority)
         smallest = l;
-
     if (r < h->size && h->arr[r].priority < h->arr[smallest].priority)
         smallest = r;
-
     if (smallest != i) {
         swap(&h->arr[i], &h->arr[smallest]);
         heapifyDown(h, smallest);
@@ -88,244 +88,195 @@ void heapifyDown(struct Heap *h, int i) {
 
 void insertHeap(struct Heap *h, struct Patient p) {
     if (h->size == MAX) return;
-
     h->arr[h->size] = p;
     heapifyUp(h, h->size);
     h->size++;
 }
 
-
-// ===== BST TIME SLOT =====
-
-struct Node {
-    int hour, minute;
-    int available;
-    struct Node *left, *right;
-};
-
-struct Node* createNode(int h, int m) {
-    struct Node* n = (struct Node*)malloc(sizeof(struct Node));
-    n->hour = h;
-    n->minute = m;
-    n->available = 1;
-    n->left = n->right = NULL;
-    return n;
+// ===== CABIN FUNCTIONS =====
+void showCabins(struct Cabin cabins[]) {
+    printf("\n--- Cabin Status ---\n");
+    for (int i = 0; i < 5; i++) {
+        printf("Cabin %d: %s\n", cabins[i].roomNumber, cabins[i].isBooked ? "Booked" : "Available");
+    }
 }
 
-int compareTime(int h1,int m1,int h2,int m2){
-    if(h1!=h2) return h1-h2;
-    return m1-m2;
+int bookFirstAvailableCabin(struct Cabin cabins[]) {
+    for (int i = 0; i < 5; i++) {
+        if (cabins[i].isBooked == 0) {
+            cabins[i].isBooked = 1;
+            return cabins[i].roomNumber;
+        }
+    }
+    return -1; // No cabins available
 }
 
-struct Node* insert(struct Node* root, int h, int m) {
-    if (!root) return createNode(h,m);
-
-    if (compareTime(h,m,root->hour,root->minute)<0)
-        root->left = insert(root->left,h,m);
-    else if (compareTime(h,m,root->hour,root->minute)>0)
-        root->right = insert(root->right,h,m);
-    else
-        printf("Time already exists!\n");
-
-    return root;
+void releaseCabin(struct Cabin cabins[], int roomNum) {
+    for (int i = 0; i < 5; i++) {
+        if (cabins[i].roomNumber == roomNum) {
+            cabins[i].isBooked = 0;
+            break;
+        }
+    }
 }
 
-void showSlots(struct Node* root) {
-    if (!root) return;
-
-    showSlots(root->left);
-    printf("%02d:%02d (%s)\n", root->hour, root->minute,
-           root->available ? "Available":"Booked");
-    showSlots(root->right);
+// ===== HELPER: BANGLADESH TIME (GMT+6) =====
+void getCurrentTime(char *buffer) {
+    time_t rawtime;
+    struct tm *timeinfo;
+    time(&rawtime);
+    rawtime += 21600; 
+    timeinfo = gmtime(&rawtime);
+    strftime(buffer, 15, "%I:%M %p", timeinfo);
 }
 
-struct Node* findAvailable(struct Node* root) {
-    if (!root) return NULL;
-
-    struct Node* left = findAvailable(root->left);
-    if (left) return left;
-
-    if (root->available) return root;
-
-    return findAvailable(root->right);
-}
-
-struct Node* findMax(struct Node* root){
-    while(root && root->right)
-        root = root->right;
-    return root;
-}
-
-
-// ===== EXTRA FEATURES =====
-
+// ===== FUNCTIONS =====
 void showAll(struct Queue *q, struct Heap *h) {
-    printf("\nEmergency:\n");
-    for(int i=0;i<h->size;i++)
-        printf("ID:%d Name:%s\n",h->arr[i].id,h->arr[i].name);
+    printf("\n--- Emergency Patients ---\n");
+    for (int i = 0; i < h->size; i++)
+        printf("ID:%d | Name:%s | Cabin:%d | Added: %s\n", h->arr[i].id, h->arr[i].name, h->arr[i].assignedCabin, h->arr[i].arrivalTime);
 
-    printf("\nNormal:\n");
-    for(int i=q->front;i<=q->rear && q->front!=-1;i++)
-        printf("ID:%d Name:%s\n",q->arr[i].id,q->arr[i].name);
+    printf("\n--- Normal Patients ---\n");
+    for (int i = q->front; i <= q->rear && q->front != -1; i++)
+        printf("ID:%d | Name:%s | Cabin:%d | Added: %s\n", q->arr[i].id, q->arr[i].name, q->arr[i].assignedCabin, q->arr[i].arrivalTime);
 }
 
 void searchPatient(struct Queue *q, struct Heap *h) {
     int id;
-    printf("Enter ID: ");
-    scanf("%d",&id);
-
-    for(int i=0;i<h->size;i++)
-        if(h->arr[i].id==id){
-            printf("Found in Emergency: %s\n",h->arr[i].name);
+    printf("Enter ID to search: ");
+    scanf("%d", &id);
+    for (int i = 0; i < h->size; i++) {
+        if (h->arr[i].id == id) {
+            printf("Found in Emergency: %s (Cabin: %d, Added at %s)\n", h->arr[i].name, h->arr[i].assignedCabin, h->arr[i].arrivalTime);
             return;
         }
-
-    for(int i=q->front;i<=q->rear && q->front!=-1;i++)
-        if(q->arr[i].id==id){
-            printf("Found in Normal: %s\n",q->arr[i].name);
+    }
+    for (int i = q->front; i <= q->rear && q->front != -1; i++) {
+        if (q->arr[i].id == id) {
+            printf("Found in Normal: %s (Cabin: %d, Added at %s)\n", q->arr[i].name, q->arr[i].assignedCabin, q->arr[i].arrivalTime);
             return;
         }
-
-    printf("Not Found!\n");
+    }
+    printf("Patient Not Found!\n");
 }
 
-void deletePatient(struct Queue *q, struct Heap *h) {
+void deletePatient(struct Queue *q, struct Heap *h, struct Cabin cabins[]) {
     int id;
-    printf("Enter ID: ");
-    scanf("%d",&id);
-
-    for(int i=0;i<h->size;i++){
-        if(h->arr[i].id==id){
-            h->arr[i]=h->arr[h->size-1];
+    printf("Enter ID to delete: ");
+    scanf("%d", &id);
+    for (int i = 0; i < h->size; i++) {
+        if (h->arr[i].id == id) {
+            releaseCabin(cabins, h->arr[i].assignedCabin);
+            h->arr[i] = h->arr[h->size - 1];
             h->size--;
-            heapifyDown(h,i);
-            printf("Deleted from Emergency\n");
+            heapifyDown(h, i);
+            printf("Deleted from Emergency and Cabin Released.\n");
             return;
         }
     }
-
-    for(int i=q->front;i<=q->rear && q->front!=-1;i++){
-        if(q->arr[i].id==id){
-            for(int j=i;j<q->rear;j++)
-                q->arr[j]=q->arr[j+1];
+    for (int i = q->front; i <= q->rear && q->front != -1; i++) {
+        if (q->arr[i].id == id) {
+            releaseCabin(cabins, q->arr[i].assignedCabin);
+            for (int j = i; j < q->rear; j++) q->arr[j] = q->arr[j + 1];
             q->rear--;
-            printf("Deleted from Normal\n");
+            if (q->rear < q->front) q->front = q->rear = -1;
+            printf("Deleted from Normal and Cabin Released.\n");
             return;
         }
     }
-
     printf("Not Found!\n");
 }
 
-
-// ===== SERVE =====
-
-void assignPatient(struct Queue *q, struct Heap *h, struct Node *schedule) {
+void assignPatient(struct Queue *q, struct Heap *h, struct Cabin cabins[]) {
     struct Patient p;
+    char serveTime[15];
 
     if (h->size > 0) {
         p = h->arr[0];
-        h->arr[0] = h->arr[h->size-1];
+        h->arr[0] = h->arr[h->size - 1];
         h->size--;
-        heapifyDown(h,0);
-        printf("Emergency Served: %s\n", p.name);
-    }
-    else if (!isEmptyQueue(q)) {
+        heapifyDown(h, 0);
+        getCurrentTime(serveTime);
+        printf("\nServing Emergency Patient\n");
+    } else if (!isEmptyQueue(q)) {
         p = dequeue(q);
-        printf("Normal Served: %s\n", p.name);
-    }
-    else {
-        printf("No Patient!\n");
+        getCurrentTime(serveTime);
+        printf("\nServing Normal Patient\n");
+    } else {
+        printf("\nNo patients in waiting list!\n");
         return;
     }
 
-    struct Node* slot = findAvailable(schedule);
-
-    if (slot) {
-        slot->available = 0;
-        printf("Time: %02d:%02d\n", slot->hour, slot->minute);
-    }
-    else {
-        printf("No Slot!\n");
-    }
+    // Release cabin when served
+    releaseCabin(cabins, p.assignedCabin);
+    printf("Name : %s\n", p.name);
+    printf("ID : %d\n", p.id);
+    printf("Served from Cabin: %d\n", p.assignedCabin);
+    printf("Serve Time: %s\n", serveTime);
+    printf("Cabin %d is now Available.\n", p.assignedCabin);
 }
 
-
 // ===== MAIN =====
-
 int main() {
     struct Queue q;
     struct Heap h;
-    struct Node* schedule = NULL;
+    struct Cabin cabins[5] = {{1001, 0}, {1002, 0}, {1003, 0}, {1004, 0}, {1005, 0}};
 
     initQueue(&q);
     initHeap(&h);
 
-    // Initial time slots
-    schedule = insert(schedule,10,10);
-    schedule = insert(schedule,10,20);
-    schedule = insert(schedule,10,30);
-    schedule = insert(schedule,10,40);
-
     int choice;
+    while (1) {
+        printf("\n--- Hospital Management System ---");
+        printf("\n1. Add Patient\n2. Serve Patient\n3. Show All Patients\n4. Search Patient\n5. Delete Patient\n6. Patient Cost\n7. Show Cabin\n8. Exit\nChoice: ");
+        if (scanf("%d", &choice) != 1) break;
 
-    while(1){
-        printf("\n1. Add Patient");
-        printf("\n2. Serve Patient");
-        printf("\n3. Show All Patients");
-        printf("\n4. Search Patient");
-        printf("\n5. Delete Patient");
-        printf("\n6. Show Available Time");
-        printf("\n7. Add Time");
-        printf("\n8. Exit");
-        printf("\nChoice: ");
-
-        scanf("%d",&choice);
-
-        if(choice==1){
+        if (choice == 1) {
             struct Patient p;
-            printf("ID: "); scanf("%d",&p.id);
-            printf("Name: "); scanf("%s",p.name);
-            printf("Priority (1=Emergency,2=Normal): ");
-            scanf("%d",&p.priority);
+            int cabinNum = bookFirstAvailableCabin(cabins);
+            if (cabinNum == -1) {
+                printf("\nNo cabins available! Cannot add patient.\n");
+                continue;
+            }
+            
+            printf("Enter ID: "); scanf("%d", &p.id);
+            printf("Enter Name: "); scanf("%s", p.name);
+            printf("Priority (1=Emergency, 2=Normal): "); scanf("%d", &p.priority);
+            p.assignedCabin = cabinNum;
 
-            if(p.priority==1)
-                insertHeap(&h,p);
-            else
-                enqueue(&q,p);
-        }
+            getCurrentTime(p.arrivalTime);
 
-        else if(choice==2)
-            assignPatient(&q,&h,schedule);
+            if (p.priority == 1) insertHeap(&h, p);
+            else enqueue(&q, p);
 
-        else if(choice==3)
-            showAll(&q,&h);
+            printf("\n--- Patient Added Successfully ---\n");
+            printf("Id: %d | Name: %s | Status: %s | Cabin: %d | Time: %s\n", 
+                    p.id, p.name, (p.priority == 1 ? "Emergency" : "Normal"), p.assignedCabin, p.arrivalTime);
 
-        else if(choice==4)
-            searchPatient(&q,&h);
-
-        else if(choice==5)
-            deletePatient(&q,&h);
-
-        else if(choice==6)
-            showSlots(schedule);
-
-        else if(choice==7){
-            int h1,m1;
-            printf("Enter time (HH MM): ");
-            scanf("%d %d",&h1,&m1);
-
-            struct Node* maxNode = findMax(schedule);
-
-            if(maxNode && compareTime(h1,m1,maxNode->hour,maxNode->minute)<=0)
-                printf("Must be greater than last time!\n");
-            else
-                schedule = insert(schedule,h1,m1);
-        }
-
-        else break;
+        } else if (choice == 2) assignPatient(&q, &h, cabins);
+        else if (choice == 3) showAll(&q, &h);
+        else if (choice == 4) searchPatient(&q, &h);
+        else if (choice == 5) deletePatient(&q, &h, cabins);
+        else if (choice == 6) {
+            double total = 0, amount;
+            int costChoice;
+            while (1) {
+                printf("\n1. Add Cabin Bill\n2. Add Doctor Bill\n3. Add Blood Bill\n4. Add OT Bill\n5. Add X-ray Bill\n6. Add Medicine Bill\n7. Calculate\nChoice: ");
+                scanf("%d", &costChoice);
+                if (costChoice >= 1 && costChoice <= 6) {
+                    printf("Enter your amount: ");
+                    scanf("%lf", &amount);
+                    total += amount;
+                } else if (costChoice == 7) {
+                    printf("Total amount: %.2lf\n", total);
+                    break;
+                } else {
+                    printf("Invalid Choice!\n");
+                }
+            }
+        } else if (choice == 7) {
+            showCabins(cabins);
+        } else if (choice == 8) break;
     }
-
     return 0;
-} 
-
+}
